@@ -25,8 +25,8 @@ const ANIMATIONS = [
 ];
 
 const lab = window.__ANIMATION_LAB = {
-  status:'starting', modelLoaded:false, meshCount:0,
-  activeAnimation:null, lastError:null, loadedAnimations:[]
+  status:'starting', modelLoaded:false, meshCount:0, boneNames:[], nodeNames:[],
+  activeAnimation:null, lastError:null, loadedAnimations:[], lastAnimationTrackNames:[]
 };
 let scene, camera, renderer, controls, mixer, character, activeAction;
 let grid, clock = new THREE.Clock(), currentId = 'idle';
@@ -266,6 +266,22 @@ async function loadCharacter() {
 
   const stats = applyMaterialMaps(parsed);
   character = parsed;
+  lab.boneNames = [];
+  lab.nodeNames = [];
+  character.traverse((object) => {
+    if (object.name) lab.nodeNames.push(object.name);
+    if (object.isBone) lab.boneNames.push(object.name);
+  });
+  lab.restoreBindPose = () => {
+    if (!character) return;
+    if (mixer) mixer.stopAllAction();
+    character.traverse((object) => {
+      if (object.isSkinnedMesh && object.skeleton) object.skeleton.pose();
+    });
+    character.updateMatrixWorld(true);
+    lab.activeAnimation = null;
+    lab.status = 'bind-pose';
+  };
   scene.add(character);
   mixer = new THREE.AnimationMixer(character);
   mixer.addEventListener('finished', (event) => {
@@ -321,6 +337,7 @@ async function getAnimationClip(anim) {
   if (!object.animations?.length) throw new Error('В ' + anim.file + ' не найден Animation Clip.');
   const clip = object.animations[0].clone();
   clip.name = anim.name;
+  lab.lastAnimationTrackNames = clip.tracks.map((track) => track.name);
   animationCache.set(anim.id, clip);
   return clip;
 }
