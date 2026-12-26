@@ -145,7 +145,7 @@ function makeRoughnessFromGloss(glossTexture) {
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   return tex;
 }
-async function loadMaterialTextures() {
+async function loadMaterialTextures(zip) {
   const jobs = [
     ['diffuse','Knight_Low_default_Diffuse.png',THREE.SRGBColorSpace,'diffuseState'],
     ['normal','Knight_Low_default_Normal.png',THREE.NoColorSpace,'normalState'],
@@ -166,6 +166,20 @@ async function loadMaterialTextures() {
     try { textures.roughness = makeRoughnessFromGloss(textures.gloss); }
     catch (error) { console.warn('Glossiness conversion failed', error); }
   }
+  // Height-карта лежит внутри ZIP-архива, а не в корне репозитория.
+  try {
+    const heightEntry = zip.file('Knight_Low_default_Height.png');
+    if (heightEntry) {
+      const heightBlob = await heightEntry.async('blob');
+      const heightUrl = URL.createObjectURL(heightBlob);
+      textures.height = await new Promise((resolve, reject) => {
+        new THREE.TextureLoader().load(heightUrl, resolve, undefined, reject);
+      });
+      textures.height.colorSpace = THREE.NoColorSpace;
+      textures.height.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      textures.height.wrapS = textures.height.wrapT = THREE.RepeatWrapping;
+    }
+  } catch (error) { console.warn('Height map could not be loaded', error); }
 }
 function applyTextures(root) {
   let meshCount = 0, materialCount = 0;
@@ -185,6 +199,7 @@ function applyTextures(root) {
         aoMap:textures.ao || null, aoMapIntensity:1.15,
         roughnessMap:textures.roughness || null,
         metalnessMap:textures.spec || null,
+        bumpMap:textures.height || null, bumpScale:0.018,
         roughness:0.8, metalness:0.12,
         side:THREE.DoubleSide
       });
@@ -212,7 +227,7 @@ async function loadCharacter() {
   showLoading('Распаковка FBX','Подготовка скелета и геометрии…');
   const fbxBuffer = await modelEntry.async('arraybuffer');
   progress(42);
-  await loadMaterialTextures();
+  await loadMaterialTextures(zip);
   showLoading('Сборка материалов','Автоматически назначаем карты PBR…');
   const loader = new FBXLoader();
   character = loader.parse(fbxBuffer, ROOT.href);
@@ -227,6 +242,9 @@ async function loadCharacter() {
   const stats = applyTextures(character);
   scene.add(character);
   mixer = new THREE.AnimationMixer(character);
+  mixer.addEventListener('finished', () => {
+    if (autoIdle && currentId !== 'idle') selectAnimation('idle');
+  });
   progress(100);
   $('sceneLabel').textContent = 'KNIGHT MODEL · ' + stats.meshCount + ' MESHES';
   $('diagnostics').textContent = 'Модель готова: ' + stats.meshCount + ' мешей, ' + stats.materialCount + ' материалов. Текстуры назначены автоматически.';
@@ -349,9 +367,6 @@ function bindUI() {
       const anim = ANIMATIONS[Number(event.key)-1];
       if (anim) selectAnimation(anim.id);
     }
-  });
-  mixer?.addEventListener?.('finished', () => {
-    if (autoIdle && currentId !== 'idle') selectAnimation('idle');
   });
 }
 async function boot() {
