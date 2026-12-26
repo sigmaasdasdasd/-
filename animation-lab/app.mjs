@@ -30,8 +30,7 @@ const lab = window.__ANIMATION_LAB = {
 };
 let scene, camera, renderer, controls, mixer, character, baseCharacter, activeAction;
 let grid, clock = new THREE.Clock(), currentId = 'bind';
-let textures = {}, animationCache = new Map(), animationAssets = new Map(), autoIdle = false;
-let targetRestByName = new Map();
+let textures = {}, animationAssets = new Map(), autoIdle = false;
 let targetRestByObject = new WeakMap();
 
 function setStatus(message) { $('statusText').textContent = message; }
@@ -284,7 +283,6 @@ async function loadCharacter() {
   });
   character.updateMatrixWorld(true);
 
-  targetRestByName = new Map();
   targetRestByObject = new WeakMap();
   character.traverse((object) => {
     const rest = {
@@ -294,9 +292,6 @@ async function loadCharacter() {
       scale:object.scale.clone()
     };
     targetRestByObject.set(object, rest);
-    if (object.name && !targetRestByName.has(object.name)) {
-      targetRestByName.set(object.name, rest);
-    }
   });
   lab.boneNames = [];
   lab.nodeNames = [];
@@ -388,143 +383,6 @@ function findSkinnedMesh(root) {
   return result;
 }
 
-function collectNodesByName(root) {
-  const map = new Map();
-  root.traverse((object) => {
-    if (object.name && !map.has(object.name)) map.set(object.name, object);
-  });
-  return map;
-}
-
-function retargetClipToCharacter(sourceRoot, sourceClip, animationName) {
-  if (!character) return sourceClip;
-
-  const sourceNodes = collectNodesByName(sourceRoot);
-  const targetNodes = collectNodesByName(character);
-  const tracks = [];
-  let matched = 0;
-  let unmatched = 0;
-  const diagnosticBones = [];
-
-  for (const track of sourceClip.tracks) {
-    const splitAt = track.name.lastIndexOf('.');
-    if (splitAt <= 0) {
-      tracks.push(track.clone());
-      continue;
-    }
-
-    const nodeName = track.name.slice(0, splitAt);
-    const property = track.name.slice(splitAt + 1);
-    const sourceNode = sourceNodes.get(nodeName);
-    const targetNode = targetNodes.get(nodeName);
-    const targetRest = targetRestByName.get(nodeName);
-
-    if (!sourceNode || !targetNode || !targetRest) {
-      unmatched++;
-      tracks.push(track.clone());
-      continue;
-    }
-
-    matched++;
-    if (diagnosticBones.length < 8 && (property === 'quaternion' || property === 'position')) {
-      diagnosticBones.push({
-        bone:nodeName,
-        property,
-        sourcePosition:sourceNode.position?.toArray(),
-        targetPosition:targetRest.position?.toArray(),
-        sourceQuaternion:sourceNode.quaternion?.toArray(),
-        targetQuaternion:targetRest.quaternion?.toArray()
-      });
-    }
-
-    if (property === 'quaternion' && sourceNode.quaternion && targetNode.quaternion) {
-      const sourceRest = sourceNode.quaternion.clone().normalize();
-      const targetRestQuaternion = targetRest.quaternion.clone().normalize();
-      const correction = targetRestQuaternion.multiply(sourceRest.invert()).normalize();
-      const values = new Float32Array(track.values.length);
-
-      for (let i = 0; i < track.values.length; i += 4) {
-        const animated = new THREE.Quaternion().fromArray(track.values, i);
-        correction.clone().multiply(animated).normalize().toArray(values, i);
-      }
-      tracks.push(new THREE.QuaternionKeyframeTrack(
-        track.name, track.times, values, track.getInterpolation()
-      ));
-      continue;
-    }
-
-    if (property === 'position' && sourceNode.position && targetNode.position) {
-      const values = new Float32Array(track.values.length);
-      for (let i = 0; i < track.values.length; i += 3) {
-        values[i] = targetRest.position.x + (track.values[i] - sourceNode.position.x);
-        values[i + 1] = targetRest.position.y + (track.values[i + 1] - sourceNode.position.y);
-        values[i + 2] = targetRest.position.z + (track.values[i + 2] - sourceNode.position.z);
-      }
-      tracks.push(new THREE.VectorKeyframeTrack(
-        track.name, track.times, values, track.getInterpolation()
-      ));
-      continue;
-    }
-
-    if (property === 'scale' && sourceNode.scale && targetNode.scale) {
-      const values = new Float32Array(track.values.length);
-      for (let i = 0; i < track.values.length; i += 3) {
-        values[i] = sourceNode.scale.x !== 0 ? targetRest.scale.x * track.values[i] / sourceNode.scale.x : track.values[i];
-        values[i + 1] = sourceNode.scale.y !== 0 ? targetRest.scale.y * track.values[i + 1] / sourceNode.scale.y : track.values[i + 1];
-        values[i + 2] = sourceNode.scale.z !== 0 ? targetRest.scale.z * track.values[i + 2] / sourceNode.scale.z : track.values[i + 2];
-      }
-      tracks.push(new THREE.VectorKeyframeTrack(
-        track.name, track.times, values, track.getInterpolation()
-      ));
-      continue;
-    }
-
-    tracks.push(track.clone());
-  }
-
-  sourceRoot.updateMatrixWorld(true);
-  character.updateMatrixWorld(true);
-  const worldInfo = (node) => {
-    if (!node) return null;
-    const position = node.getWorldPosition(new THREE.Vector3()).toArray();
-    const quaternion = node.getWorldQuaternion(new THREE.Quaternion()).toArray();
-    return {
-      parent:node.parent?.name || null,
-      localPosition:node.position.toArray(),
-      localQuaternion:node.quaternion.toArray(),
-      worldPosition:position,
-      worldQuaternion:quaternion
-    };
-  };
-  const criticalBones = ['Body_Low','Leg_High_R','Leg_Low_R','Foot_R','Leg_High_L','Leg_Low_L','Foot_L','Weapon','Shield','Hnad_R','Hand_L'];
-  const critical = {};
-  for (const name of criticalBones) {
-    critical[name] = {
-      source:worldInfo(sourceNodes.get(name)),
-      target:worldInfo(targetNodes.get(name)),
-      cachedTargetRest:targetRestByName.has(name) ? {
-        position:targetRestByName.get(name).position.toArray(),
-        quaternion:targetRestByName.get(name).quaternion.toArray()
-      } : null
-    };
-  }
-  const propTracks = sourceClip.tracks.filter((track) => /^(Weapon|Shield|Leg_High_R|Leg_Low_R|Foot_R|Leg_High_L|Leg_Low_L|Foot_L)\\./.test(track.name)).map((track) => ({
-    name:track.name,
-    valueSize:track.getValueSize(),
-    first:Array.from(track.values.slice(0, track.getValueSize())),
-    middle:Array.from(track.values.slice(Math.floor(track.values.length / track.getValueSize() / 2) * track.getValueSize(), Math.floor(track.values.length / track.getValueSize() / 2) * track.getValueSize() + track.getValueSize())),
-    last:Array.from(track.values.slice(-track.getValueSize()))
-  }));
-  lab.lastRetargetStats = { animation:animationName, matchedTracks:matched, unmatchedTracks:unmatched, sourceNodes:sourceNodes.size, targetNodes:targetNodes.size, diagnosticBones, critical, propTracks };
-  const retargeted = new THREE.AnimationClip(
-    animationName,
-    sourceClip.duration,
-    tracks,
-    sourceClip.blendMode
-  );
-  return retargeted;
-}
-
 async function getAnimationAsset(anim) {
   if (animationAssets.has(anim.id)) return animationAssets.get(anim.id);
 
@@ -562,9 +420,19 @@ async function getAnimationAsset(anim) {
   root.updateMatrixWorld(true);
 
   const materialStats = applyMaterialMaps(root);
+  const restTransforms = [];
+  root.traverse((object) => {
+    restTransforms.push({
+      object,
+      position:object.position.clone(),
+      quaternion:object.quaternion.clone(),
+      scale:object.scale.clone()
+    });
+  });
   const asset = {
     root,
     clip:sourceClip,
+    restTransforms,
     meshCount:materialStats.meshCount,
     materialCount:materialStats.materialCount,
     boneCount:skin.skeleton.bones.length
@@ -598,6 +466,12 @@ function playClip(asset, anim) {
   // Every animation is played on the mesh and rig from its own FBX file.
   // The same texture maps are applied to every imported character model.
   character = asset.root;
+  for (const rest of asset.restTransforms) {
+    rest.object.position.copy(rest.position);
+    rest.object.quaternion.copy(rest.quaternion);
+    rest.object.scale.copy(rest.scale);
+  }
+  character.updateMatrixWorld(true);
   scene.add(character);
   character.updateMatrixWorld(true);
   mixer = new THREE.AnimationMixer(character);
