@@ -8,7 +8,7 @@ const MODEL_URL = new URL('./assets/Knight_Ani.FBX', import.meta.url);
 const MODEL_BASE = new URL('./assets/', import.meta.url);
 const ANIM_DIR = new URL('../anim/', import.meta.url);
 const ANIMATIONS = [
-  { id:'idle', name:'Idle', file:'idle.fbx', loop:true },
+  { id:'idle', name:'Idle · низкая стойка из исходного FBX', file:'idle.fbx', loop:true },
   { id:'strafe', name:'Strafe', file:'strafe.fbx', loop:true },
   { id:'run', name:'Sword And Shield Run', file:'Sword And Shield Run.fbx', loop:true },
   { id:'turn', name:'Разворот на 180°', file:'разворот на 180.fbx', loop:false },
@@ -287,6 +287,10 @@ async function loadCharacter() {
     );
     character.rotation.set(0, Math.PI, 0);
     character.updateMatrixWorld(true);
+    const poseBounds = new THREE.Box3().setFromObject(character);
+    lab.poseMinY = poseBounds.min.y;
+    lab.poseMaxY = poseBounds.max.y;
+    lab.poseHeight = poseBounds.max.y - poseBounds.min.y;
     activeAction = null;
     currentId = 'bind';
     lab.activeAnimation = 'bind';
