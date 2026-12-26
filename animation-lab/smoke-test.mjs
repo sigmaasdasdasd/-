@@ -88,6 +88,8 @@ try {
       if (current.activeAnimation !== id) {
         throw new Error('Animation ' + id + ' failed: ' + (current.lastError || current.status));
       }
+      await page.waitForTimeout(600);
+      await page.locator('#viewport canvas').screenshot({ path:'animation-' + id + '.png' });
     }
 
     await page.locator('[data-animation-id="bind"]').click();
