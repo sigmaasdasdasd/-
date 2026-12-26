@@ -97,6 +97,12 @@ try {
         throw new Error('Animation ' + id + ' does not contain a complete animated FBX model: ' + JSON.stringify(retargetStats));
       }
       await page.waitForTimeout(600);
+      const motion = await page.evaluate(() => window.__ANIMATION_LAB.getCurrentPoseStats?.());
+      if (!motion || motion.movedBones < 2 ||
+          (motion.maxRotationDelta < 0.015 && motion.maxPositionDelta < 0.01)) {
+        throw new Error('Animation ' + id + ' loaded but did not move its own rig: ' + JSON.stringify(motion));
+      }
+      console.log('ANIMATION_MOTION ' + JSON.stringify(motion));
       await page.locator('#viewport canvas').screenshot({ path:'animation-' + id + '.png' });
     }
 
