@@ -270,6 +270,20 @@ async function loadCharacter() {
 
   const stats = applyMaterialMaps(parsed);
   character = parsed;
+
+  // Restore the actual bind pose encoded by the FBX inverse-bind matrices
+  // BEFORE caching transforms. The imported node defaults are not the
+  // deformed mesh's neutral pose for this asset.
+  character.updateMatrixWorld(true);
+  const preparedSkeletons = new Set();
+  character.traverse((object) => {
+    if (object.isSkinnedMesh && object.skeleton && !preparedSkeletons.has(object.skeleton)) {
+      preparedSkeletons.add(object.skeleton);
+      object.skeleton.pose();
+    }
+  });
+  character.updateMatrixWorld(true);
+
   targetRestByName = new Map();
   targetRestByObject = new WeakMap();
   character.traverse((object) => {
@@ -293,9 +307,8 @@ async function loadCharacter() {
   lab.restoreBindPose = () => {
     if (!character) return;
     if (mixer) mixer.stopAllAction();
-    // Do NOT call Skeleton.pose() here. This FBX's imported local transforms
-    // are already corrected by FBXLoader; Skeleton.pose() reapplies inverse
-    // bind matrices and changes the local bone rotations, moving props/legs.
+    // Restore the bind-pose transforms captured AFTER FBX inverse-bind reset.
+    // Do not call Skeleton.pose() on every switch; restore the cached values.
     character.traverse((object) => {
       const rest = targetRestByObject.get(object);
       if (!rest) return;
