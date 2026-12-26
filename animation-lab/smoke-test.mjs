@@ -70,11 +70,11 @@ try {
     await page.waitForFunction(() => window.__ANIMATION_LAB?.activeAnimation === 'idle', { timeout:60000 });
     await page.waitForTimeout(1200);
     const idleRetargetStats = await page.evaluate(() => window.__ANIMATION_LAB?.lastRetargetStats);
-    if (!idleRetargetStats || idleRetargetStats.matchedTracks < 20) {
-      throw new Error('Idle clip was not properly retargeted: ' + JSON.stringify(idleRetargetStats));
+    if (!idleRetargetStats || idleRetargetStats.sourceBones < 20 || idleRetargetStats.meshCount < 1) {
+      throw new Error('Idle FBX does not contain a complete animated character model: ' + JSON.stringify(idleRetargetStats));
     }
-    if (idleRetargetStats.method !== 'SkeletonUtils.retargetClip') {
-      throw new Error('Idle clip did not use world-space retargeting: ' + JSON.stringify(idleRetargetStats));
+    if (idleRetargetStats.method !== 'native-fbx') {
+      throw new Error('Idle was not played on its own FBX model and rig: ' + JSON.stringify(idleRetargetStats));
     }
     await page.locator('#viewport canvas').screenshot({ path:'animation-lab-idle-pose.png' });
 
@@ -92,8 +92,9 @@ try {
         throw new Error('Animation ' + id + ' failed: ' + (current.lastError || current.status));
       }
       const retargetStats = await page.evaluate(() => window.__ANIMATION_LAB.lastRetargetStats);
-      if (!retargetStats || retargetStats.method !== 'SkeletonUtils.retargetClip') {
-        throw new Error('Animation ' + id + ' is not using SkeletonUtils retarget: ' + JSON.stringify(retargetStats));
+      if (!retargetStats || retargetStats.method !== 'native-fbx' ||
+          retargetStats.sourceBones < 20 || retargetStats.meshCount < 1) {
+        throw new Error('Animation ' + id + ' does not contain a complete animated FBX model: ' + JSON.stringify(retargetStats));
       }
       await page.waitForTimeout(600);
       await page.locator('#viewport canvas').screenshot({ path:'animation-' + id + '.png' });
@@ -117,7 +118,7 @@ try {
     console.log('RIG_DIAGNOSTICS ' + JSON.stringify(rigInfo));
     console.log('IDLE_RETARGET ' + JSON.stringify(idleRetargetStats));
     console.log('PASS: Python server served app.mjs as ' + moduleMime +
-      '; Knight meshes=' + state.meshCount + '; neutral pose bounds=' + state.poseHeight.toFixed(2) + ' units; all 14 FBX clips used SkeletonUtils.retargetClip in Chromium.');
+      '; Knight meshes=' + state.meshCount + '; neutral pose bounds=' + state.poseHeight.toFixed(2) + ' units; all 14 complete FBX models played on their native skeletons in Chromium.');
   } finally {
     await browser.close();
   }
