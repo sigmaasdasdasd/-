@@ -57,6 +57,7 @@ try {
     if (!state.modelLoaded) throw new Error('Knight FBX model did not load: ' + (state.lastError || state.status));
     if (state.meshCount < 1) throw new Error('Knight model contains no meshes.');
     if (state.activeAnimation !== 'bind') throw new Error('Neutral bind pose did not start: ' + (state.lastError || state.status));
+    await page.locator('#viewport canvas').screenshot({ path:'animation-lab-bind-pose.png' });
     if (state.poseHeight < 1.5 || state.poseMinY < -0.15 || state.poseMinY > 0.15) {
       throw new Error('Neutral standing pose has invalid bounds: height=' + state.poseHeight + ', minY=' + state.poseMinY);
     }
@@ -76,7 +77,6 @@ try {
 
     const buttons = await page.locator('.anim-item').count();
     if (buttons !== 15) throw new Error('Expected one neutral-pose control plus 14 FBX clips, got ' + buttons);
-    await page.locator('#viewport canvas').screenshot({ path:'animation-lab-bind-pose.png' });
     const ids = ['idle','strafe','run','turn','block','cast','slash','kick','combo','jump','hit','hitHead','hitBody','death'];
     for (const id of ids) {
       await page.locator('[data-animation-id="' + id + '"]').click();
