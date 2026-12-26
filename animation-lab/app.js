@@ -299,6 +299,7 @@ function renderAnimationList(filter = '') {
     const button = document.createElement('button');
     button.className = 'anim-item' + (anim.id === currentId ? ' active' : '');
     button.type = 'button';
+    button.dataset.animationId = anim.id;
     button.innerHTML = '<span class="anim-index">' + String(index + 1).padStart(2, '0') +
       '</span><span class="anim-label">' + anim.name + '<small class="anim-file">' + anim.file + '</small></span>';
     button.addEventListener('click', () => selectAnimation(anim.id));
