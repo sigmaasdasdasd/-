@@ -74,8 +74,12 @@ try {
       throw new Error('Animation ' + id + ' failed: ' + (check.lastError || check.status));
     }
   }
+  await page.locator('[data-animation-id="idle"]').click();
+  await page.waitForFunction(() => window.__ANIMATION_LAB?.activeAnimation === 'idle', { timeout:60000 });
+  await page.waitForTimeout(1500);
   if (pageErrors.length) throw new Error('Browser page errors: ' + pageErrors.join(' | '));
 
+  await page.locator('#viewport canvas').screenshot({ path:'animation-lab-canvas.png' });
   await page.screenshot({ path:'animation-lab-smoke.png', fullPage:true });
   console.log('PASS: Knight model meshes=' + state.meshCount + '; all 14 FBX clips loaded in Chromium.');
 } finally {
