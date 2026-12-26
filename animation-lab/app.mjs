@@ -29,7 +29,7 @@ const lab = window.__ANIMATION_LAB = {
   activeAnimation:null, lastError:null, loadedAnimations:[], lastAnimationTrackNames:[]
 };
 let scene, camera, renderer, controls, mixer, character, activeAction;
-let grid, clock = new THREE.Clock(), currentId = 'idle';
+let grid, clock = new THREE.Clock(), currentId = 'bind';
 let textures = {}, animationCache = new Map(), autoIdle = false;
 
 function setStatus(message) { $('statusText').textContent = message; }
@@ -263,6 +263,8 @@ async function loadCharacter() {
   const center = bounds.getCenter(new THREE.Vector3());
   parsed.scale.setScalar(scale);
   parsed.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
+  parsed.rotation.y = Math.PI;
+  parsed.userData.restPosition = parsed.position.clone();
 
   const stats = applyMaterialMaps(parsed);
   character = parsed;
@@ -278,9 +280,18 @@ async function loadCharacter() {
     character.traverse((object) => {
       if (object.isSkinnedMesh && object.skeleton) object.skeleton.pose();
     });
+    character.position.set(
+      character.userData.restPosition.x,
+      character.userData.restPosition.y,
+      character.userData.restPosition.z
+    );
+    character.rotation.set(0, Math.PI, 0);
     character.updateMatrixWorld(true);
-    lab.activeAnimation = null;
+    activeAction = null;
+    currentId = 'bind';
+    lab.activeAnimation = 'bind';
     lab.status = 'bind-pose';
+    $('playBtn').textContent = '▶';
   };
   scene.add(character);
   mixer = new THREE.AnimationMixer(character);
@@ -308,15 +319,19 @@ async function loadCharacter() {
 function renderAnimationList(filter = '') {
   const list = $('animList');
   list.innerHTML = '';
-  const shown = ANIMATIONS.filter((anim) => (anim.name + ' ' + anim.file).toLowerCase().includes(filter.toLowerCase()));
+  const entries = [
+    { id:'bind', name:'Стойка · без анимации', file:'Bind Pose', loop:false, isBindPose:true },
+    ...ANIMATIONS
+  ];
+  const shown = entries.filter((anim) => (anim.name + ' ' + anim.file).toLowerCase().includes(filter.toLowerCase()));
   $('animCount').textContent = ANIMATIONS.length + ' CLIPS';
   shown.forEach((anim) => {
-    const index = ANIMATIONS.indexOf(anim);
+    const index = anim.isBindPose ? -1 : ANIMATIONS.indexOf(anim);
     const button = document.createElement('button');
     button.className = 'anim-item' + (anim.id === currentId ? ' active' : '');
     button.type = 'button';
     button.dataset.animationId = anim.id;
-    button.innerHTML = '<span class="anim-index">' + String(index + 1).padStart(2, '0') +
+    button.innerHTML = '<span class="anim-index">' + (anim.isBindPose ? '↺' : String(index + 1).padStart(2, '0')) +
       '</span><span class="anim-label">' + anim.name + '<small class="anim-file">' + anim.file + '</small></span>';
     button.addEventListener('click', () => selectAnimation(anim.id));
     list.appendChild(button);
@@ -344,7 +359,12 @@ async function getAnimationClip(anim) {
 
 function playClip(clip, anim) {
   if (!mixer || !character) throw new Error('Сначала дождись загрузки модели.');
-  const previous = activeAction;
+  mixer.stopAllAction();
+  character.traverse((object) => {
+    if (object.isSkinnedMesh && object.skeleton) object.skeleton.pose();
+  });
+  character.updateMatrixWorld(true);
+  activeAction = null;
   const action = mixer.clipAction(clip, character);
   const shouldLoop = $('loopToggle').checked;
   action.reset();
@@ -365,6 +385,19 @@ function playClip(clip, anim) {
   setLabStatus('playing:' + anim.id);
 }
 async function selectAnimation(id) {
+  if (id === 'bind') {
+    if (!character || !lab.restoreBindPose) return;
+    lab.restoreBindPose();
+    const rest = { id:'bind', name:'Стойка · без анимации', file:'Bind Pose' };
+    $('selectedName').textContent = rest.name;
+    $('selectedFile').textContent = rest.file;
+    $('currentName').textContent = rest.name;
+    $('diagnostics').textContent = 'Исходная стойка скелета. Никакая анимация не изменяет положение костей.';
+    renderAnimationList($('search').value);
+    hideLoading();
+    setStatus('Нейтральная стойка');
+    return;
+  }
   const anim = ANIMATIONS.find((item) => item.id === id);
   if (!anim || !mixer) return;
   currentId = id;
@@ -438,7 +471,7 @@ async function boot() {
   renderLoop();
   try {
     await loadCharacter();
-    await selectAnimation('idle');
+    await selectAnimation('bind');
   } catch (error) {
     console.error(error);
     lab.status = 'error';
