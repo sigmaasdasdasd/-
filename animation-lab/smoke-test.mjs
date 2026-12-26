@@ -73,6 +73,9 @@ try {
     if (!idleRetargetStats || idleRetargetStats.matchedTracks < 20) {
       throw new Error('Idle clip was not properly retargeted: ' + JSON.stringify(idleRetargetStats));
     }
+    if (idleRetargetStats.method !== 'SkeletonUtils.retargetClip') {
+      throw new Error('Idle clip did not use world-space retargeting: ' + JSON.stringify(idleRetargetStats));
+    }
     await page.locator('#viewport canvas').screenshot({ path:'animation-lab-idle-pose.png' });
 
     const buttons = await page.locator('.anim-item').count();
@@ -87,6 +90,10 @@ try {
       const current = await page.evaluate(() => window.__ANIMATION_LAB);
       if (current.activeAnimation !== id) {
         throw new Error('Animation ' + id + ' failed: ' + (current.lastError || current.status));
+      }
+      const retargetStats = await page.evaluate(() => window.__ANIMATION_LAB.lastRetargetStats);
+      if (!retargetStats || retargetStats.method !== 'SkeletonUtils.retargetClip') {
+        throw new Error('Animation ' + id + ' is not using SkeletonUtils retarget: ' + JSON.stringify(retargetStats));
       }
       await page.waitForTimeout(600);
       await page.locator('#viewport canvas').screenshot({ path:'animation-' + id + '.png' });
@@ -110,7 +117,7 @@ try {
     console.log('RIG_DIAGNOSTICS ' + JSON.stringify(rigInfo));
     console.log('IDLE_RETARGET ' + JSON.stringify(idleRetargetStats));
     console.log('PASS: Python server served app.mjs as ' + moduleMime +
-      '; Knight meshes=' + state.meshCount + '; neutral pose bounds=' + state.poseHeight.toFixed(2) + ' units; all 14 FBX clips loaded in Chromium.');
+      '; Knight meshes=' + state.meshCount + '; neutral pose bounds=' + state.poseHeight.toFixed(2) + ' units; all 14 FBX clips used SkeletonUtils.retargetClip in Chromium.');
   } finally {
     await browser.close();
   }
