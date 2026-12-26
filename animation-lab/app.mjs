@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
-import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 const $ = (id) => document.getElementById(id);
 const REPO_ROOT = new URL('../', import.meta.url);
@@ -29,9 +28,9 @@ const lab = window.__ANIMATION_LAB = {
   status:'starting', modelLoaded:false, meshCount:0, boneNames:[], nodeNames:[],
   activeAnimation:null, lastError:null, loadedAnimations:[], lastAnimationTrackNames:[]
 };
-let scene, camera, renderer, controls, mixer, character, activeAction;
+let scene, camera, renderer, controls, mixer, character, baseCharacter, activeAction;
 let grid, clock = new THREE.Clock(), currentId = 'bind';
-let textures = {}, animationCache = new Map(), autoIdle = false;
+let textures = {}, animationCache = new Map(), animationAssets = new Map(), autoIdle = false;
 let targetRestByName = new Map();
 let targetRestByObject = new WeakMap();
 
@@ -305,11 +304,18 @@ async function loadCharacter() {
     if (object.name) lab.nodeNames.push(object.name);
     if (object.isBone) lab.boneNames.push(object.name);
   });
+  baseCharacter = parsed;
   lab.restoreBindPose = () => {
-    if (!character) return;
-    if (mixer) mixer.stopAllAction();
-    // Restore the bind-pose transforms captured AFTER FBX inverse-bind reset.
-    // Do not call Skeleton.pose() on every switch; restore the cached values.
+    if (!baseCharacter) return;
+    if (mixer) {
+      mixer.stopAllAction();
+      if (character) mixer.uncacheRoot(character);
+    }
+    mixer = null;
+    activeAction = null;
+    if (character && character !== baseCharacter) scene.remove(character);
+    character = baseCharacter;
+    if (!character.parent) scene.add(character);
     character.traverse((object) => {
       const rest = targetRestByObject.get(object);
       if (!rest) return;
@@ -322,7 +328,7 @@ async function loadCharacter() {
     lab.poseMinY = poseBounds.min.y;
     lab.poseMaxY = poseBounds.max.y;
     lab.poseHeight = poseBounds.max.y - poseBounds.min.y;
-    activeAction = null;
+    $('sceneLabel').textContent = 'KNIGHT MODEL · ' + lab.meshCount + ' MESHES';
     currentId = 'bind';
     lab.activeAnimation = 'bind';
     lab.status = 'bind-pose';
@@ -519,124 +525,151 @@ function retargetClipToCharacter(sourceRoot, sourceClip, animationName) {
   return retargeted;
 }
 
-async function getAnimationClip(anim) {
-  if (animationCache.has(anim.id)) return animationCache.get(anim.id);
+async function getAnimationAsset(anim) {
+  if (animationAssets.has(anim.id)) return animationAssets.get(anim.id);
+
   const url = new URL(encodeURIComponent(anim.file), ANIM_DIR);
-  const buffer = await fetchArrayBuffer(url, 'Анимация ' + anim.file);
-  let object;
+  const buffer = await fetchArrayBuffer(url, 'FBX-анимация ' + anim.file);
+  let root;
   try {
-    object = new FBXLoader().parse(buffer, ANIM_DIR.href);
+    root = new FBXLoader().parse(buffer, ANIM_DIR.href);
   } catch (error) {
-    throw new Error('Не удалось разобрать анимацию ' + anim.file + ': ' + (error.message || error));
+    throw new Error('Не удалось разобрать ' + anim.file + ': ' + (error.message || error));
   }
-  if (!object.animations?.length) throw new Error('В ' + anim.file + ' не найден Animation Clip.');
-  const sourceClip = object.animations[0].clone();
+  if (!root.animations?.length) throw new Error('В ' + anim.file + ' не найден Animation Clip.');
+
+  const skin = findSkinnedMesh(root);
+  if (!skin?.skeleton?.bones?.length) {
+    throw new Error('В ' + anim.file + ' нет полноценного SkinnedMesh. Не могу безопасно проиграть этот FBX.');
+  }
+
+  // The animation FBXs are complete animated character exports, not bare
+  // animation-only clips. Use their OWN mesh + skeleton + animation together.
+  // This avoids transferring raw local bone rotations onto a different FBX rig.
+  const sourceClip = root.animations[0].clone();
   sourceClip.name = anim.name;
-  lab.lastAnimationTrackNames = sourceClip.tracks.map((track) => track.name);
 
-  const sourceSkin = findSkinnedMesh(object);
-  const targetSkin = findSkinnedMesh(character);
-  if (!targetSkin) {
-    throw new Error('В основной модели не найден SkinnedMesh со скелетом.');
+  const bounds = new THREE.Box3().setFromObject(root);
+  const size = bounds.getSize(new THREE.Vector3());
+  if (!Number.isFinite(size.y) || size.y <= 0) {
+    throw new Error('У модели в ' + anim.file + ' некорректная геометрия.');
   }
+  const center = bounds.getCenter(new THREE.Vector3());
+  const scale = 1.8 / size.y;
+  root.scale.setScalar(scale);
+  root.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
+  root.rotation.y = Math.PI;
+  root.updateMatrixWorld(true);
 
-  let clip;
-  if (sourceSkin) {
-    // Retarget in world-space through Three.js' skeleton utility. This keeps
-    // feet, hands, weapon and shield in the correct hierarchy instead of
-    // copying raw local quaternions between FBX exports.
-    clip = SkeletonUtils.retargetClip(targetSkin, sourceSkin, sourceClip, {
-      useFirstFramePosition:false,
-      preserveBoneMatrix:true,
-      preserveBonePositions:true,
-      hip:'Body_Low',
-      scale:1
-    });
-    clip.name = anim.name;
-    lab.lastRetargetStats = {
-      animation:anim.name,
-      method:'SkeletonUtils.retargetClip',
-      sourceMesh:sourceSkin.name || '(unnamed)',
-      targetMesh:targetSkin.name || '(unnamed)',
-      sourceBones:sourceSkin.skeleton.bones.length,
-      targetBones:targetSkin.skeleton.bones.length,
-      matchedTracks:clip.tracks.length,
-      sourceTracks:sourceClip.tracks.length
-    };
-  } else {
-    // Some FBX animation exports may contain bones but no mesh. Keep a safe
-    // same-rig fallback and report this clearly in diagnostics.
-    clip = retargetClipToCharacter(object, sourceClip, anim.name);
-    if (lab.lastRetargetStats) lab.lastRetargetStats.method = 'name-based fallback (source FBX has no SkinnedMesh)';
-  }
+  const materialStats = applyMaterialMaps(root);
+  const asset = {
+    root,
+    clip:sourceClip,
+    meshCount:materialStats.meshCount,
+    materialCount:materialStats.materialCount,
+    boneCount:skin.skeleton.bones.length
+  };
+  if (asset.meshCount < 1) throw new Error('В ' + anim.file + ' не найдена геометрия персонажа.');
 
-  animationCache.set(anim.id, clip);
-  return clip;
+  animationAssets.set(anim.id, asset);
+  lab.lastRetargetStats = {
+    animation:anim.name,
+    method:'native-fbx',
+    sourceMesh:skin.name || '(unnamed)',
+    sourceBones:asset.boneCount,
+    sourceTracks:sourceClip.tracks.length,
+    meshCount:asset.meshCount,
+    materialCount:asset.materialCount
+  };
+  lab.loadedAnimations = Array.from(animationAssets.keys());
+  return asset;
 }
 
-function playClip(clip, anim) {
-  if (!mixer || !character) throw new Error('Сначала дождись загрузки модели.');
-  mixer.stopAllAction();
-  // Restore the exact FBXLoader-imported rest transforms before every clip.
-  // Never call skeleton.pose(): for this rig it changes local bone axes.
-  character.traverse((object) => {
-    const rest = targetRestByObject.get(object);
-    if (!rest) return;
-    object.position.copy(rest.position);
-    object.quaternion.copy(rest.quaternion);
-    object.scale.copy(rest.scale);
-  });
+function playClip(asset, anim) {
+  if (!asset?.root || !asset?.clip) throw new Error('FBX-модель анимации не загружена.');
+
+  if (mixer) {
+    mixer.stopAllAction();
+    if (character) mixer.uncacheRoot(character);
+  }
+  if (character && character !== baseCharacter) scene.remove(character);
+  if (character === baseCharacter) scene.remove(baseCharacter);
+
+  // Every animation is played on the mesh and rig from its own FBX file.
+  // The same texture maps are applied to every imported character model.
+  character = asset.root;
+  scene.add(character);
   character.updateMatrixWorld(true);
+  mixer = new THREE.AnimationMixer(character);
+  mixer.addEventListener('finished', (event) => {
+    if (autoIdle && event.action === activeAction && currentId !== 'idle') selectAnimation('idle');
+  });
+
   activeAction = null;
-  const action = mixer.clipAction(clip, character);
+  const action = mixer.clipAction(asset.clip, character);
   const shouldLoop = $('loopToggle').checked;
   action.reset();
   action.enabled = true;
   action.setEffectiveTimeScale(Number($('speed').value));
   action.setLoop(shouldLoop ? THREE.LoopRepeat : THREE.LoopOnce, shouldLoop ? Infinity : 1);
   action.clampWhenFinished = $('clampToggle').checked || !shouldLoop;
-  action.fadeIn(0.16);
+  action.fadeIn(0.08);
   action.play();
+
   activeAction = action;
   $('playBtn').textContent = 'Ⅱ';
   currentId = anim.id;
   lab.activeAnimation = anim.id;
-  lab.loadedAnimations = Array.from(animationCache.keys());
+  lab.status = 'playing:' + anim.id;
+  lab.meshCount = asset.meshCount;
+  lab.lastRetargetStats = {
+    animation:anim.name,
+    method:'native-fbx',
+    sourceBones:asset.boneCount,
+    sourceTracks:asset.clip.tracks.length,
+    meshCount:asset.meshCount,
+    materialCount:asset.materialCount
+  };
+  $('sceneLabel').textContent = 'ANIMATED FBX · ' + asset.meshCount + ' MESHES';
+  $('diagnostics').textContent = 'Исходная модель и её родной скелет из ' + anim.file + ' · ' + asset.boneCount + ' костей · текстуры применены.';
+  lab.loadedAnimations = Array.from(animationAssets.keys());
   updateInspector(anim);
   renderAnimationList($('search').value);
-  setLabStatus('playing:' + anim.id);
+  setStatus('Нативная FBX-анимация · ' + anim.name);
 }
+
 async function selectAnimation(id) {
   if (id === 'bind') {
-    if (!character || !lab.restoreBindPose) return;
+    if (!baseCharacter || !lab.restoreBindPose) return;
     lab.restoreBindPose();
     const rest = { id:'bind', name:'Стойка · без анимации', file:'Bind Pose' };
     $('selectedName').textContent = rest.name;
     $('selectedFile').textContent = rest.file;
     $('currentName').textContent = rest.name;
-    $('diagnostics').textContent = 'Исходная стойка скелета. Никакая анимация не изменяет положение костей.';
+    $('diagnostics').textContent = 'Исходная нейтральная стойка основной модели Knight_Ani.FBX.';
     renderAnimationList($('search').value);
     hideLoading();
     setStatus('Нейтральная стойка');
     return;
   }
+
   const anim = ANIMATIONS.find((item) => item.id === id);
-  if (!anim || !mixer) return;
-  currentId = id;
+  if (!anim) return;
   updateInspector(anim);
   renderAnimationList($('search').value);
-  showLoading('Загрузка анимации', anim.file);
+  showLoading('Загрузка модели и анимации', anim.file);
   try {
-    const clip = await getAnimationClip(anim);
-    playClip(clip, anim);
-    $('diagnostics').textContent = 'Клип: ' + clip.tracks.length + ' tracks · ' + clip.duration.toFixed(2) + ' сек.';
+    const asset = await getAnimationAsset(anim);
+    playClip(asset, anim);
+    $('diagnostics').textContent = 'Нативная анимация: ' + asset.clip.tracks.length + ' tracks · ' +
+      asset.clip.duration.toFixed(2) + ' сек. · ' + asset.boneCount + ' костей.';
     hideLoading();
   } catch (error) {
     hideLoading();
     $('diagnostics').textContent = error.message;
     lab.lastError = error.message;
     lab.status = 'animation-error';
-    setStatus('Ошибка анимации');
+    setStatus('Ошибка FBX');
     console.error(error);
   }
 }
@@ -664,7 +697,7 @@ function bindUI() {
   });
   $('loopToggle').addEventListener('change', () => {
     const anim = ANIMATIONS.find((item) => item.id === currentId);
-    if (anim && animationCache.has(anim.id)) playClip(animationCache.get(anim.id), anim);
+    if (anim && animationAssets.has(anim.id)) selectAnimation(anim.id);
   });
   $('clampToggle').addEventListener('change', () => {
     if (activeAction) activeAction.clampWhenFinished = $('clampToggle').checked;
