@@ -76,4 +76,5 @@ jobs:
             animation-lab-smoke.png
             animation-lab-idle-pose.png
             animation-lab-bind-pose.png
+            animation-lab-neutral-pose-final.png
           if-no-files-found: ignore
