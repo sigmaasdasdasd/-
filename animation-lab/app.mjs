@@ -32,6 +32,7 @@ let scene, camera, renderer, controls, mixer, character, activeAction;
 let grid, clock = new THREE.Clock(), currentId = 'bind';
 let textures = {}, animationCache = new Map(), autoIdle = false;
 let targetRestByName = new Map();
+let targetRestByObject = new WeakMap();
 
 function setStatus(message) { $('statusText').textContent = message; }
 function progress(value) { $('progressBar').style.width = Math.max(2, Math.min(100, value)) + '%'; }
@@ -270,13 +271,18 @@ async function loadCharacter() {
   const stats = applyMaterialMaps(parsed);
   character = parsed;
   targetRestByName = new Map();
+  targetRestByObject = new WeakMap();
   character.traverse((object) => {
-    if (!object.name || targetRestByName.has(object.name)) return;
-    targetRestByName.set(object.name, {
+    const rest = {
+      node:object,
       position:object.position.clone(),
       quaternion:object.quaternion.clone(),
       scale:object.scale.clone()
-    });
+    };
+    targetRestByObject.set(object, rest);
+    if (object.name && !targetRestByName.has(object.name)) {
+      targetRestByName.set(object.name, rest);
+    }
   });
   lab.boneNames = [];
   lab.nodeNames = [];
@@ -287,15 +293,16 @@ async function loadCharacter() {
   lab.restoreBindPose = () => {
     if (!character) return;
     if (mixer) mixer.stopAllAction();
+    // Do NOT call Skeleton.pose() here. This FBX's imported local transforms
+    // are already corrected by FBXLoader; Skeleton.pose() reapplies inverse
+    // bind matrices and changes the local bone rotations, moving props/legs.
     character.traverse((object) => {
-      if (object.isSkinnedMesh && object.skeleton) object.skeleton.pose();
+      const rest = targetRestByObject.get(object);
+      if (!rest) return;
+      object.position.copy(rest.position);
+      object.quaternion.copy(rest.quaternion);
+      object.scale.copy(rest.scale);
     });
-    character.position.set(
-      character.userData.restPosition.x,
-      character.userData.restPosition.y,
-      character.userData.restPosition.z
-    );
-    character.rotation.set(0, 0, 0);
     character.updateMatrixWorld(true);
     const poseBounds = new THREE.Box3().setFromObject(character);
     lab.poseMinY = poseBounds.min.y;
@@ -512,8 +519,14 @@ async function getAnimationClip(anim) {
 function playClip(clip, anim) {
   if (!mixer || !character) throw new Error('Сначала дождись загрузки модели.');
   mixer.stopAllAction();
+  // Restore the exact FBXLoader-imported rest transforms before every clip.
+  // Never call skeleton.pose(): for this rig it changes local bone axes.
   character.traverse((object) => {
-    if (object.isSkinnedMesh && object.skeleton) object.skeleton.pose();
+    const rest = targetRestByObject.get(object);
+    if (!rest) return;
+    object.position.copy(rest.position);
+    object.quaternion.copy(rest.quaternion);
+    object.scale.copy(rest.scale);
   });
   character.updateMatrixWorld(true);
   activeAction = null;
