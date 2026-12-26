@@ -1,0 +1,70 @@
+name: Animation Lab - extract and test
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '1b5bbda1d0254074ad1657d24df19365.zip.zip'
+      - 'animation-lab/app.js'
+      - 'animation-lab/index.html'
+      - 'animation-lab/style.css'
+      - 'animation-lab/README.md'
+      - 'animation-lab/smoke-test.mjs'
+      - '.github/workflows/animation-lab-ci.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Extract the FBX model from the original archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p animation-lab/assets
+          if [ ! -s animation-lab/assets/Knight_Ani.FBX ]; then
+            unzip -p '1b5bbda1d0254074ad1657d24df19365.zip.zip' 'Knight_Ani.FBX' > animation-lab/assets/Knight_Ani.FBX
+          fi
+          test -s animation-lab/assets/Knight_Ani.FBX
+          file animation-lab/assets/Knight_Ani.FBX
+          test "$(stat -c%s animation-lab/assets/Knight_Ani.FBX)" -gt 100000
+
+      - name: Commit extracted model for local use
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add animation-lab/assets/Knight_Ani.FBX
+          if ! git diff --cached --quiet; then
+            git commit -m "Add extracted Knight FBX model"
+            git push
+          else
+            echo "Extracted model is already committed."
+          fi
+
+      - name: Check JavaScript syntax
+        run: node --input-type=module --check < animation-lab/app.js
+
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+
+      - name: Run real browser smoke test
+        run: node animation-lab/smoke-test.mjs
+
+      - name: Upload browser screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: animation-lab-smoke-test
+          path: animation-lab-smoke.png
+          if-no-files-found: ignore
