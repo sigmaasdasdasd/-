@@ -77,4 +77,5 @@ jobs:
             animation-lab-idle-pose.png
             animation-lab-bind-pose.png
             animation-lab-neutral-pose-final.png
+            animation-*.png
           if-no-files-found: ignore
