@@ -242,8 +242,8 @@ async function loadCharacter() {
   const stats = applyTextures(character);
   scene.add(character);
   mixer = new THREE.AnimationMixer(character);
-  mixer.addEventListener('finished', () => {
-    if (autoIdle && currentId !== 'idle') selectAnimation('idle');
+  mixer.addEventListener('finished', (event) => {
+    if (autoIdle && event.action === activeAction && currentId !== 'idle') selectAnimation('idle');
   });
   progress(100);
   $('sceneLabel').textContent = 'KNIGHT MODEL · ' + stats.meshCount + ' MESHES';
