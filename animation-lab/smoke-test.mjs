@@ -65,6 +65,15 @@ try {
       throw new Error('Browser got invalid JavaScript module MIME type: ' + moduleMime);
     }
 
+    await page.locator('[data-animation-id="idle"]').click();
+    await page.waitForFunction(() => window.__ANIMATION_LAB?.activeAnimation === 'idle', { timeout:60000 });
+    await page.waitForTimeout(1200);
+    const idleRetargetStats = await page.evaluate(() => window.__ANIMATION_LAB?.lastRetargetStats);
+    if (!idleRetargetStats || idleRetargetStats.matchedTracks < 20) {
+      throw new Error('Idle clip was not properly retargeted: ' + JSON.stringify(idleRetargetStats));
+    }
+    await page.locator('#viewport canvas').screenshot({ path:'animation-lab-idle-pose.png' });
+
     const buttons = await page.locator('.anim-item').count();
     if (buttons !== 15) throw new Error('Expected one neutral-pose control plus 14 FBX clips, got ' + buttons);
     await page.locator('#viewport canvas').screenshot({ path:'animation-lab-bind-pose.png' });
@@ -97,6 +106,7 @@ try {
 
     await page.screenshot({ path:'animation-lab-smoke.png', fullPage:true });
     console.log('RIG_DIAGNOSTICS ' + JSON.stringify(rigInfo));
+    console.log('IDLE_RETARGET ' + JSON.stringify(idleRetargetStats));
     console.log('PASS: Python server served app.mjs as ' + moduleMime +
       '; Knight meshes=' + state.meshCount + '; neutral pose bounds=' + state.poseHeight.toFixed(2) + ' units; all 14 FBX clips loaded in Chromium.');
   } finally {
