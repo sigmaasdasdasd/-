@@ -626,7 +626,7 @@ function bindUI() {
   });
   $('autoIdleToggle').addEventListener('change', (event) => { autoIdle = event.target.checked; });
   $('resetCamera').addEventListener('click', () => {
-    camera.position.set(0, 1.85, 5.5);
+    camera.position.set(0, 1.85, -5.5);
     controls.target.set(0, 1, 0);
     controls.update();
   });
