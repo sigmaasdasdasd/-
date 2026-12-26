@@ -265,7 +265,7 @@ async function loadCharacter() {
   const center = bounds.getCenter(new THREE.Vector3());
   parsed.scale.setScalar(scale);
   parsed.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
-  parsed.rotation.y = 0;
+  parsed.rotation.y = Math.PI;
   parsed.userData.restPosition = parsed.position.clone();
 
   const stats = applyMaterialMaps(parsed);
