@@ -264,7 +264,7 @@ async function loadCharacter() {
   const center = bounds.getCenter(new THREE.Vector3());
   parsed.scale.setScalar(scale);
   parsed.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
-  parsed.rotation.y = Math.PI;
+  parsed.rotation.y = 0;
   parsed.userData.restPosition = parsed.position.clone();
 
   const stats = applyMaterialMaps(parsed);
@@ -295,7 +295,7 @@ async function loadCharacter() {
       character.userData.restPosition.y,
       character.userData.restPosition.z
     );
-    character.rotation.set(0, Math.PI, 0);
+    character.rotation.set(0, 0, 0);
     character.updateMatrixWorld(true);
     const poseBounds = new THREE.Box3().setFromObject(character);
     lab.poseMinY = poseBounds.min.y;
