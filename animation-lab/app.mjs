@@ -378,7 +378,6 @@ function playClip(clip, anim) {
   action.clampWhenFinished = $('clampToggle').checked || !shouldLoop;
   action.fadeIn(0.16);
   action.play();
-  if (previous && previous !== action) previous.fadeOut(0.14);
   activeAction = action;
   $('playBtn').textContent = 'Ⅱ';
   currentId = anim.id;
