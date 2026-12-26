@@ -31,6 +31,7 @@ const lab = window.__ANIMATION_LAB = {
 let scene, camera, renderer, controls, mixer, character, activeAction;
 let grid, clock = new THREE.Clock(), currentId = 'bind';
 let textures = {}, animationCache = new Map(), autoIdle = false;
+let targetRestByName = new Map();
 
 function setStatus(message) { $('statusText').textContent = message; }
 function progress(value) { $('progressBar').style.width = Math.max(2, Math.min(100, value)) + '%'; }
@@ -268,6 +269,15 @@ async function loadCharacter() {
 
   const stats = applyMaterialMaps(parsed);
   character = parsed;
+  targetRestByName = new Map();
+  character.traverse((object) => {
+    if (!object.name || targetRestByName.has(object.name)) return;
+    targetRestByName.set(object.name, {
+      position:object.position.clone(),
+      quaternion:object.quaternion.clone(),
+      scale:object.scale.clone()
+    });
+  });
   lab.boneNames = [];
   lab.nodeNames = [];
   character.traverse((object) => {
@@ -372,8 +382,9 @@ function retargetClipToCharacter(sourceRoot, sourceClip, animationName) {
     const property = track.name.slice(splitAt + 1);
     const sourceNode = sourceNodes.get(nodeName);
     const targetNode = targetNodes.get(nodeName);
+    const targetRest = targetRestByName.get(nodeName);
 
-    if (!sourceNode || !targetNode) {
+    if (!sourceNode || !targetNode || !targetRest) {
       unmatched++;
       tracks.push(track.clone());
       continue;
@@ -385,16 +396,16 @@ function retargetClipToCharacter(sourceRoot, sourceClip, animationName) {
         bone:nodeName,
         property,
         sourcePosition:sourceNode.position?.toArray(),
-        targetPosition:targetNode.position?.toArray(),
+        targetPosition:targetRest.position?.toArray(),
         sourceQuaternion:sourceNode.quaternion?.toArray(),
-        targetQuaternion:targetNode.quaternion?.toArray()
+        targetQuaternion:targetRest.quaternion?.toArray()
       });
     }
 
     if (property === 'quaternion' && sourceNode.quaternion && targetNode.quaternion) {
       const sourceRest = sourceNode.quaternion.clone().normalize();
-      const targetRest = targetNode.quaternion.clone().normalize();
-      const correction = targetRest.multiply(sourceRest.invert()).normalize();
+      const targetRestQuaternion = targetRest.quaternion.clone().normalize();
+      const correction = targetRestQuaternion.multiply(sourceRest.invert()).normalize();
       const values = new Float32Array(track.values.length);
 
       for (let i = 0; i < track.values.length; i += 4) {
@@ -410,9 +421,9 @@ function retargetClipToCharacter(sourceRoot, sourceClip, animationName) {
     if (property === 'position' && sourceNode.position && targetNode.position) {
       const values = new Float32Array(track.values.length);
       for (let i = 0; i < track.values.length; i += 3) {
-        values[i] = targetNode.position.x + (track.values[i] - sourceNode.position.x);
-        values[i + 1] = targetNode.position.y + (track.values[i + 1] - sourceNode.position.y);
-        values[i + 2] = targetNode.position.z + (track.values[i + 2] - sourceNode.position.z);
+        values[i] = targetRest.position.x + (track.values[i] - sourceNode.position.x);
+        values[i + 1] = targetRest.position.y + (track.values[i + 1] - sourceNode.position.y);
+        values[i + 2] = targetRest.position.z + (track.values[i + 2] - sourceNode.position.z);
       }
       tracks.push(new THREE.VectorKeyframeTrack(
         track.name, track.times, values, track.getInterpolation()
@@ -423,9 +434,9 @@ function retargetClipToCharacter(sourceRoot, sourceClip, animationName) {
     if (property === 'scale' && sourceNode.scale && targetNode.scale) {
       const values = new Float32Array(track.values.length);
       for (let i = 0; i < track.values.length; i += 3) {
-        values[i] = sourceNode.scale.x !== 0 ? targetNode.scale.x * track.values[i] / sourceNode.scale.x : track.values[i];
-        values[i + 1] = sourceNode.scale.y !== 0 ? targetNode.scale.y * track.values[i + 1] / sourceNode.scale.y : track.values[i + 1];
-        values[i + 2] = sourceNode.scale.z !== 0 ? targetNode.scale.z * track.values[i + 2] / sourceNode.scale.z : track.values[i + 2];
+        values[i] = sourceNode.scale.x !== 0 ? targetRest.scale.x * track.values[i] / sourceNode.scale.x : track.values[i];
+        values[i + 1] = sourceNode.scale.y !== 0 ? targetRest.scale.y * track.values[i + 1] / sourceNode.scale.y : track.values[i + 1];
+        values[i + 2] = sourceNode.scale.z !== 0 ? targetRest.scale.z * track.values[i + 2] / sourceNode.scale.z : track.values[i + 2];
       }
       tracks.push(new THREE.VectorKeyframeTrack(
         track.name, track.times, values, track.getInterpolation()
