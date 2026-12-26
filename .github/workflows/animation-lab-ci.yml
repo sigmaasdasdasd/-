@@ -6,6 +6,7 @@ on:
     paths:
       - '1b5bbda1d0254074ad1657d24df19365.zip.zip'
       - 'animation-lab/app.js'
+      - 'animation-lab/app.mjs'
       - 'animation-lab/index.html'
       - 'animation-lab/style.css'
       - 'animation-lab/README.md'
@@ -51,7 +52,7 @@ jobs:
           fi
 
       - name: Check JavaScript syntax
-        run: node --input-type=module --check < animation-lab/app.js
+        run: node --check animation-lab/app.mjs
 
       - name: Install Playwright and Chromium
         run: |
