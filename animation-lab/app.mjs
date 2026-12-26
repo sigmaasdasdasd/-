@@ -343,6 +343,109 @@ function renderAnimationList(filter = '') {
   if (!shown.length) list.innerHTML = '<div class="inspector-note">Ничего не найдено.</div>';
 }
 
+function collectNodesByName(root) {
+  const map = new Map();
+  root.traverse((object) => {
+    if (object.name && !map.has(object.name)) map.set(object.name, object);
+  });
+  return map;
+}
+
+function retargetClipToCharacter(sourceRoot, sourceClip, animationName) {
+  if (!character) return sourceClip;
+
+  const sourceNodes = collectNodesByName(sourceRoot);
+  const targetNodes = collectNodesByName(character);
+  const tracks = [];
+  let matched = 0;
+  let unmatched = 0;
+  const diagnosticBones = [];
+
+  for (const track of sourceClip.tracks) {
+    const splitAt = track.name.lastIndexOf('.');
+    if (splitAt <= 0) {
+      tracks.push(track.clone());
+      continue;
+    }
+
+    const nodeName = track.name.slice(0, splitAt);
+    const property = track.name.slice(splitAt + 1);
+    const sourceNode = sourceNodes.get(nodeName);
+    const targetNode = targetNodes.get(nodeName);
+
+    if (!sourceNode || !targetNode) {
+      unmatched++;
+      tracks.push(track.clone());
+      continue;
+    }
+
+    matched++;
+    if (diagnosticBones.length < 8 && (property === 'quaternion' || property === 'position')) {
+      diagnosticBones.push({
+        bone:nodeName,
+        property,
+        sourcePosition:sourceNode.position?.toArray(),
+        targetPosition:targetNode.position?.toArray(),
+        sourceQuaternion:sourceNode.quaternion?.toArray(),
+        targetQuaternion:targetNode.quaternion?.toArray()
+      });
+    }
+
+    if (property === 'quaternion' && sourceNode.quaternion && targetNode.quaternion) {
+      const sourceRest = sourceNode.quaternion.clone().normalize();
+      const targetRest = targetNode.quaternion.clone().normalize();
+      const correction = targetRest.multiply(sourceRest.invert()).normalize();
+      const values = new Float32Array(track.values.length);
+
+      for (let i = 0; i < track.values.length; i += 4) {
+        const animated = new THREE.Quaternion().fromArray(track.values, i);
+        correction.clone().multiply(animated).normalize().toArray(values, i);
+      }
+      tracks.push(new THREE.QuaternionKeyframeTrack(
+        track.name, track.times, values, track.getInterpolation()
+      ));
+      continue;
+    }
+
+    if (property === 'position' && sourceNode.position && targetNode.position) {
+      const values = new Float32Array(track.values.length);
+      for (let i = 0; i < track.values.length; i += 3) {
+        values[i] = targetNode.position.x + (track.values[i] - sourceNode.position.x);
+        values[i + 1] = targetNode.position.y + (track.values[i + 1] - sourceNode.position.y);
+        values[i + 2] = targetNode.position.z + (track.values[i + 2] - sourceNode.position.z);
+      }
+      tracks.push(new THREE.VectorKeyframeTrack(
+        track.name, track.times, values, track.getInterpolation()
+      ));
+      continue;
+    }
+
+    if (property === 'scale' && sourceNode.scale && targetNode.scale) {
+      const values = new Float32Array(track.values.length);
+      for (let i = 0; i < track.values.length; i += 3) {
+        values[i] = sourceNode.scale.x !== 0 ? targetNode.scale.x * track.values[i] / sourceNode.scale.x : track.values[i];
+        values[i + 1] = sourceNode.scale.y !== 0 ? targetNode.scale.y * track.values[i + 1] / sourceNode.scale.y : track.values[i + 1];
+        values[i + 2] = sourceNode.scale.z !== 0 ? targetNode.scale.z * track.values[i + 2] / sourceNode.scale.z : track.values[i + 2];
+      }
+      tracks.push(new THREE.VectorKeyframeTrack(
+        track.name, track.times, values, track.getInterpolation()
+      ));
+      continue;
+    }
+
+    tracks.push(track.clone());
+  }
+
+  lab.lastRetargetStats = { animation:animationName, matchedTracks:matched, unmatchedTracks:unmatched, sourceNodes:sourceNodes.size, targetNodes:targetNodes.size, diagnosticBones };
+  const retargeted = new THREE.AnimationClip(
+    animationName,
+    sourceClip.duration,
+    tracks,
+    sourceClip.blendMode
+  );
+  return retargeted;
+}
+
 async function getAnimationClip(anim) {
   if (animationCache.has(anim.id)) return animationCache.get(anim.id);
   const url = new URL(encodeURIComponent(anim.file), ANIM_DIR);
@@ -354,9 +457,10 @@ async function getAnimationClip(anim) {
     throw new Error('Не удалось разобрать анимацию ' + anim.file + ': ' + (error.message || error));
   }
   if (!object.animations?.length) throw new Error('В ' + anim.file + ' не найден Animation Clip.');
-  const clip = object.animations[0].clone();
-  clip.name = anim.name;
-  lab.lastAnimationTrackNames = clip.tracks.map((track) => track.name);
+  const sourceClip = object.animations[0].clone();
+  sourceClip.name = anim.name;
+  lab.lastAnimationTrackNames = sourceClip.tracks.map((track) => track.name);
+  const clip = retargetClipToCharacter(object, sourceClip, anim.name);
   animationCache.set(anim.id, clip);
   return clip;
 }
