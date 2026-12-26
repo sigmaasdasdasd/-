@@ -50,20 +50,24 @@ try {
     await page.waitForFunction(() => {
       const state = window.__ANIMATION_LAB;
       return state && (state.status === 'error' || state.status === 'animation-error' ||
-        (state.modelLoaded && state.activeAnimation === 'idle'));
+        (state.modelLoaded && state.activeAnimation === 'bind'));
     }, { timeout:120000 });
 
     const state = await page.evaluate(() => window.__ANIMATION_LAB);
     if (!state.modelLoaded) throw new Error('Knight FBX model did not load: ' + (state.lastError || state.status));
     if (state.meshCount < 1) throw new Error('Knight model contains no meshes.');
-    if (state.activeAnimation !== 'idle') throw new Error('Idle clip did not start: ' + (state.lastError || state.status));
+    if (state.activeAnimation !== 'bind') throw new Error('Neutral bind pose did not start: ' + (state.lastError || state.status));
+    if (state.poseHeight < 1.5 || state.poseMinY < -0.15 || state.poseMinY > 0.15) {
+      throw new Error('Neutral standing pose has invalid bounds: height=' + state.poseHeight + ', minY=' + state.poseMinY);
+    }
     if (!moduleMime || (!moduleMime.toLowerCase().startsWith('text/javascript') &&
         !moduleMime.toLowerCase().startsWith('application/javascript'))) {
       throw new Error('Browser got invalid JavaScript module MIME type: ' + moduleMime);
     }
 
     const buttons = await page.locator('.anim-item').count();
-    if (buttons !== 14) throw new Error('Expected 14 animation controls, got ' + buttons);
+    if (buttons !== 15) throw new Error('Expected one neutral-pose control plus 14 FBX clips, got ' + buttons);
+    await page.locator('#viewport canvas').screenshot({ path:'animation-lab-bind-pose.png' });
     const ids = ['idle','strafe','run','turn','block','cast','slash','kick','combo','jump','hit','hitHead','hitBody','death'];
     for (const id of ids) {
       await page.locator('[data-animation-id="' + id + '"]').click();
@@ -77,9 +81,9 @@ try {
       }
     }
 
-    await page.locator('[data-animation-id="idle"]').click();
-    await page.waitForFunction(() => window.__ANIMATION_LAB?.activeAnimation === 'idle', { timeout:60000 });
-    await page.waitForTimeout(1500);
+    await page.locator('[data-animation-id="bind"]').click();
+    await page.waitForFunction(() => window.__ANIMATION_LAB?.activeAnimation === 'bind', { timeout:60000 });
+    await page.waitForTimeout(500);
     const rigInfo = await page.evaluate(() => {
       const current = window.__ANIMATION_LAB;
       return {
@@ -88,16 +92,13 @@ try {
         idleTracks: current.lastAnimationTrackNames
       };
     });
-    await page.locator('#viewport canvas').screenshot({ path:'animation-lab-idle-pose.png' });
-    await page.evaluate(() => window.__ANIMATION_LAB.restoreBindPose());
-    await page.waitForTimeout(500);
-    await page.locator('#viewport canvas').screenshot({ path:'animation-lab-bind-pose.png' });
+    await page.locator('#viewport canvas').screenshot({ path:'animation-lab-neutral-pose-final.png' });
     if (pageErrors.length) throw new Error('Browser page errors: ' + pageErrors.join(' | '));
 
     await page.screenshot({ path:'animation-lab-smoke.png', fullPage:true });
     console.log('RIG_DIAGNOSTICS ' + JSON.stringify(rigInfo));
     console.log('PASS: Python server served app.mjs as ' + moduleMime +
-      '; Knight meshes=' + state.meshCount + '; all 14 FBX clips loaded in Chromium.');
+      '; Knight meshes=' + state.meshCount + '; neutral pose bounds=' + state.poseHeight.toFixed(2) + ' units; all 14 FBX clips loaded in Chromium.');
   } finally {
     await browser.close();
   }
