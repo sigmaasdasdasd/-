@@ -450,3 +450,5 @@ async function boot() {
   }
 }
 boot();
+
+// Rig diagnostics build marker.
