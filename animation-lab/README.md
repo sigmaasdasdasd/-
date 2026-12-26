@@ -25,7 +25,7 @@
 
 ## Что умеет
 
-- Загружает отдельный Knight_Ani.FBX, без ZIP и JSZip в браузере.
+- Загружает отдельный Knight_Ani.FBX, без ZIP и JSZip в браузере. Входной скрипт имеет расширение .mjs для корректного MIME-типа ES-модуля.
 - Применяет Diffuse, Normal, AO, Glossiness и Specular карты из корня репозитория.
 - Преобразует Glossiness в Roughness.
 - Подгружает каждую FBX-анимацию отдельно из anim/.
