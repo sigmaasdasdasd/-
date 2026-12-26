@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 const $ = (id) => document.getElementById(id);
 const REPO_ROOT = new URL('../', import.meta.url);
@@ -373,6 +374,14 @@ function renderAnimationList(filter = '') {
   if (!shown.length) list.innerHTML = '<div class="inspector-note">Ничего не найдено.</div>';
 }
 
+function findSkinnedMesh(root) {
+  let result = null;
+  root?.traverse((object) => {
+    if (!result && object.isSkinnedMesh && object.skeleton) result = object;
+  });
+  return result;
+}
+
 function collectNodesByName(root) {
   const map = new Map();
   root.traverse((object) => {
@@ -524,7 +533,43 @@ async function getAnimationClip(anim) {
   const sourceClip = object.animations[0].clone();
   sourceClip.name = anim.name;
   lab.lastAnimationTrackNames = sourceClip.tracks.map((track) => track.name);
-  const clip = retargetClipToCharacter(object, sourceClip, anim.name);
+
+  const sourceSkin = findSkinnedMesh(object);
+  const targetSkin = findSkinnedMesh(character);
+  if (!targetSkin) {
+    throw new Error('В основной модели не найден SkinnedMesh со скелетом.');
+  }
+
+  let clip;
+  if (sourceSkin) {
+    // Retarget in world-space through Three.js' skeleton utility. This keeps
+    // feet, hands, weapon and shield in the correct hierarchy instead of
+    // copying raw local quaternions between FBX exports.
+    clip = SkeletonUtils.retargetClip(targetSkin, sourceSkin, sourceClip, {
+      useFirstFramePosition:false,
+      preserveBoneMatrix:true,
+      preserveBonePositions:true,
+      hip:'Body_Low',
+      scale:1
+    });
+    clip.name = anim.name;
+    lab.lastRetargetStats = {
+      animation:anim.name,
+      method:'SkeletonUtils.retargetClip',
+      sourceMesh:sourceSkin.name || '(unnamed)',
+      targetMesh:targetSkin.name || '(unnamed)',
+      sourceBones:sourceSkin.skeleton.bones.length,
+      targetBones:targetSkin.skeleton.bones.length,
+      matchedTracks:clip.tracks.length,
+      sourceTracks:sourceClip.tracks.length
+    };
+  } else {
+    // Some FBX animation exports may contain bones but no mesh. Keep a safe
+    // same-rig fallback and report this clearly in diagnostics.
+    clip = retargetClipToCharacter(object, sourceClip, anim.name);
+    if (lab.lastRetargetStats) lab.lastRetargetStats.method = 'name-based fallback (source FBX has no SkinnedMesh)';
+  }
+
   animationCache.set(anim.id, clip);
   return clip;
 }
