@@ -104,3 +104,5 @@ try {
 } finally {
   server.kill();
 }
+
+// Ensure the latest rig-diagnostics test runs on every push.
