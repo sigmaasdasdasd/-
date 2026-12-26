@@ -114,15 +114,30 @@ function renderLoop() {
   controls?.update();
   if (renderer && scene && camera) renderer.render(scene, camera);
 }
-function loadTexture(path, colorSpace = THREE.NoColorSpace) {
+async function getZipLibrary() {
+  if (window.JSZip?.loadAsync) return window.JSZip;
+  try {
+    const module = await import('https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm');
+    const library = module.default || module.JSZip || module;
+    if (library?.loadAsync) return library;
+  } catch (error) {
+    console.warn('JSZip ESM fallback failed', error);
+  }
+  throw new Error('Не удалось загрузить JSZip. Проверь интернет или доступ к cdn.jsdelivr.net.');
+}
+function loadTextureFromBlob(blob, colorSpace = THREE.NoColorSpace) {
   return new Promise((resolve, reject) => {
-    const loader = new THREE.TextureLoader();
-    loader.load(assetUrl(path), (texture) => {
+    const objectUrl = URL.createObjectURL(blob);
+    new THREE.TextureLoader().load(objectUrl, (texture) => {
+      URL.revokeObjectURL(objectUrl);
       texture.colorSpace = colorSpace;
       texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
       texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
       resolve(texture);
-    }, undefined, reject);
+    }, undefined, (error) => {
+      URL.revokeObjectURL(objectUrl);
+      reject(error);
+    });
   });
 }
 function makeRoughnessFromGloss(glossTexture) {
@@ -151,35 +166,25 @@ async function loadMaterialTextures(zip) {
     ['normal','Knight_Low_default_Normal.png',THREE.NoColorSpace,'normalState'],
     ['ao','default_Mixed_AO.png',THREE.NoColorSpace,'aoState'],
     ['gloss','Knight_Low_default_Glossiness.png',THREE.NoColorSpace,'roughState'],
-    ['spec','Knight_Low_default_Specular.png',THREE.NoColorSpace,'specState']
+    ['spec','Knight_Low_default_Specular.png',THREE.NoColorSpace,'specState'],
+    ['height','Knight_Low_default_Height.png',THREE.NoColorSpace,null]
   ];
   await Promise.all(jobs.map(async ([key,file,space,state]) => {
     try {
-      textures[key] = await loadTexture(file, space);
-      setMapState(state, true);
+      const entry = zip.file(file);
+      if (!entry) throw new Error('Файл не найден в ZIP: ' + file);
+      const blob = await entry.async('blob');
+      textures[key] = await loadTextureFromBlob(blob, space);
+      if (state) setMapState(state, true);
     } catch (error) {
       console.warn('Texture failed:', file, error);
-      setMapState(state, false);
+      if (state) setMapState(state, false);
     }
   }));
   if (textures.gloss) {
     try { textures.roughness = makeRoughnessFromGloss(textures.gloss); }
     catch (error) { console.warn('Glossiness conversion failed', error); }
   }
-  // Height-карта лежит внутри ZIP-архива, а не в корне репозитория.
-  try {
-    const heightEntry = zip.file('Knight_Low_default_Height.png');
-    if (heightEntry) {
-      const heightBlob = await heightEntry.async('blob');
-      const heightUrl = URL.createObjectURL(heightBlob);
-      textures.height = await new Promise((resolve, reject) => {
-        new THREE.TextureLoader().load(heightUrl, resolve, undefined, reject);
-      });
-      textures.height.colorSpace = THREE.NoColorSpace;
-      textures.height.anisotropy = renderer.capabilities.getMaxAnisotropy();
-      textures.height.wrapS = textures.height.wrapT = THREE.RepeatWrapping;
-    }
-  } catch (error) { console.warn('Height map could not be loaded', error); }
 }
 function applyTextures(root) {
   let meshCount = 0, materialCount = 0;
@@ -214,43 +219,68 @@ function applyTextures(root) {
   return { meshCount, materialCount };
 }
 async function loadCharacter() {
-  showLoading('Загрузка рыцаря','Скачивание архива модели…');
-  setStatus('Загружаем модель');
-  const response = await fetch(assetUrl(MODEL_ARCHIVE));
-  if (!response.ok) throw new Error('Не удалось скачать ZIP модели: HTTP ' + response.status);
+  showLoading('Загрузка архива','Скачиваем модель и карты материалов…');
+  setStatus('Загружаем архив модели');
+  const archiveUrl = assetUrl(MODEL_ARCHIVE);
+  let response;
+  try {
+    response = await fetch(archiveUrl, { cache:'no-store' });
+  } catch (error) {
+    throw new Error('Не удалось открыть архив модели по адресу ' + archiveUrl + '. ' + error.message);
+  }
+  if (!response.ok) throw new Error('Архив не найден: HTTP ' + response.status + ' — ' + archiveUrl);
   const zipData = await response.arrayBuffer();
-  progress(18);
-  if (!window.JSZip) throw new Error('JSZip не загрузился. Проверь подключение к интернету.');
-  const zip = await window.JSZip.loadAsync(zipData);
+  if (zipData.byteLength < 1000) throw new Error('Архив модели пустой или скачался не полностью.');
+  progress(24);
+  const JSZipLibrary = await getZipLibrary();
+  showLoading('Распаковка FBX','Извлекаем Knight_Ani.FBX из архива…');
+  const zip = await JSZipLibrary.loadAsync(zipData);
   const modelEntry = zip.file('Knight_Ani.FBX');
-  if (!modelEntry) throw new Error('В архиве не найден Knight_Ani.FBX.');
-  showLoading('Распаковка FBX','Подготовка скелета и геометрии…');
+  if (!modelEntry) {
+    const names = Object.keys(zip.files || {}).slice(0, 12).join(', ');
+    throw new Error('В архиве не найден Knight_Ani.FBX. Файлы внутри: ' + (names || 'список пуст'));
+  }
   const fbxBuffer = await modelEntry.async('arraybuffer');
-  progress(42);
-  await loadMaterialTextures(zip);
-  showLoading('Сборка материалов','Автоматически назначаем карты PBR…');
+  if (fbxBuffer.byteLength < 1000) throw new Error('Knight_Ani.FBX распакован некорректно.');
+  progress(48);
+  showLoading('Создание персонажа','Читаем геометрию, кости и скелет…');
   const loader = new FBXLoader();
   character = loader.parse(fbxBuffer, ROOT.href);
+  if (!character) throw new Error('FBXLoader не вернул объект персонажа.');
   character.name = 'Kael_Knight';
   const bounds = new THREE.Box3().setFromObject(character);
   const size = bounds.getSize(new THREE.Vector3());
-  const scale = size.y > 0 ? 1.8 / size.y : 1;
+  if (!Number.isFinite(size.y) || size.y <= 0) throw new Error('У модели пустая геометрия или некорректный масштаб.');
+  const scale = 1.8 / size.y;
   character.scale.setScalar(scale);
   character.position.x = -(bounds.min.x + bounds.max.x) * 0.5 * scale;
   character.position.z = -(bounds.min.z + bounds.max.z) * 0.5 * scale;
   character.position.y = -bounds.min.y * scale;
-  const stats = applyTextures(character);
+  const basicStats = applyTextures(character);
   scene.add(character);
   mixer = new THREE.AnimationMixer(character);
   mixer.addEventListener('finished', (event) => {
     if (autoIdle && event.action === activeAction && currentId !== 'idle') selectAnimation('idle');
   });
-  progress(100);
-  $('sceneLabel').textContent = 'KNIGHT MODEL · ' + stats.meshCount + ' MESHES';
-  $('diagnostics').textContent = 'Модель готова: ' + stats.meshCount + ' мешей, ' + stats.materialCount + ' материалов. Текстуры назначены автоматически.';
-  setStatus('Модель загружена · ' + stats.meshCount + ' meshes');
+  $('sceneLabel').textContent = 'KNIGHT MODEL · ' + basicStats.meshCount + ' MESHES';
   hideLoading();
-  $('loadingCard').classList.add('hidden');
+  progress(58);
+  setStatus('Модель загружена · применяем текстуры');
+  $('diagnostics').textContent = 'Геометрия загружена: ' + basicStats.meshCount + ' мешей. Подключаем карты материалов из того же ZIP-архива…';
+
+  try {
+    showLoading('Применение текстур','Загружаем Diffuse, Normal, AO, Glossiness, Specular и Height…');
+    await loadMaterialTextures(zip);
+    const stats = applyTextures(character);
+    $('sceneLabel').textContent = 'KNIGHT MODEL · ' + stats.meshCount + ' MESHES';
+    $('diagnostics').textContent = 'Готово: ' + stats.meshCount + ' мешей, ' + stats.materialCount + ' материалов. Карты берутся из ZIP, без повторного скачивания.';
+    progress(100);
+  } catch (error) {
+    console.warn('Material setup failed', error);
+    $('diagnostics').textContent = 'Модель загружена, но текстуры не применились: ' + error.message;
+  }
+  hideLoading();
+  setStatus('Персонаж готов');
 }
 function renderAnimationList(filter='') {
   const list = $('animList');
@@ -379,10 +409,10 @@ async function boot() {
     await selectAnimation('idle');
   } catch (error) {
     console.error(error);
-    showLoading('Не удалось загрузить проект',error.message);
-    $('loadingHint').textContent = error.message + ' Запусти страницу через локальный сервер и проверь доступ к GitHub.';
-    $('diagnostics').textContent = error.message;
-    setStatus('Ошибка инициализации');
+    showLoading('Не удалось загрузить проект','Подробности: ' + error.message);
+    $('loadingHint').textContent = error.message;
+    $('diagnostics').textContent = (error.stack || error.message) + ' | ROOT: ' + ROOT.href;
+    setStatus('Ошибка: ' + error.message.slice(0, 70));
   }
 }
 boot();
