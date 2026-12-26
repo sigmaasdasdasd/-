@@ -119,3 +119,5 @@ try {
 }
 
 // Ensure the latest rig-diagnostics test runs on every push.
+
+// Visual audit: save a separate rendered frame for each of the 14 clips.
