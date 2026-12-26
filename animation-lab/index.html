@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#11100f">
+  <title>THE LAST VESPERS · Animation Lab</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/"
+      }
+    }
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">V</div>
+        <div>
+          <div class="eyebrow">THE LAST VESPERS</div>
+          <h1>ANIMATION LAB</h1>
+        </div>
+      </div>
+      <div class="top-meta"><span class="live-dot"></span><span id="statusText">Подготовка сцены…</span></div>
+    </header>
+
+    <section class="workspace">
+      <aside class="panel library">
+        <div class="panel-heading">
+          <div><div class="eyebrow">ASSET LIBRARY</div><h2>Анимации</h2></div>
+          <span class="count" id="animCount">14 CLIPS</span>
+        </div>
+        <label class="search-wrap"><span>⌕</span><input id="search" type="search" placeholder="Найти анимацию…"></label>
+        <div class="anim-list" id="animList"></div>
+        <div class="library-foot"><span class="tiny-dot"></span> FBX · skeletal animation</div>
+      </aside>
+
+      <section class="viewport-panel">
+        <div class="viewport-head">
+          <div><div class="eyebrow">CHARACTER PREVIEW</div><h2>КАЭЛЬ <span>·</span> KNIGHT</h2></div>
+          <div class="viewport-actions">
+            <button class="icon-btn" id="resetCamera" title="Сбросить камеру">↺</button>
+            <button class="icon-btn" id="toggleGrid" title="Сетка">▦</button>
+          </div>
+        </div>
+        <div class="viewport" id="viewport">
+          <div class="loading-card" id="loadingCard">
+            <div class="loader-ring"></div>
+            <strong id="loadingTitle">Загрузка рыцаря</strong>
+            <span id="loadingHint">Распаковка модели и карт материалов…</span>
+            <div class="progress-track"><div id="progressBar"></div></div>
+          </div>
+          <div class="viewport-vignette"></div>
+          <div class="scene-label"><span class="tiny-dot"></span><span id="sceneLabel">MODEL NOT READY</span></div>
+          <div class="viewport-coordinates">PERSPECTIVE / REALTIME</div>
+        </div>
+        <div class="timeline">
+          <div class="playing-info">
+            <span class="playing-icon">▶</span>
+            <div><span class="eyebrow">NOW PLAYING</span><strong id="currentName">Ожидание модели</strong></div>
+          </div>
+          <div class="timeline-controls">
+            <button class="transport-btn" id="restartBtn" title="Перезапустить">↺</button>
+            <button class="transport-btn primary" id="playBtn" title="Пауза / продолжить">Ⅱ</button>
+          </div>
+          <div class="speed-control"><label for="speed">СКОРОСТЬ</label><strong id="speedValue">1.0×</strong><input id="speed" type="range" min="0.25" max="1.75" step="0.05" value="1"></div>
+        </div>
+      </section>
+
+      <aside class="panel inspector">
+        <div class="panel-heading"><div><div class="eyebrow">CLIP INSPECTOR</div><h2>Параметры</h2></div></div>
+        <div class="selected-card">
+          <div class="selected-icon">✦</div>
+          <div><span class="eyebrow">SELECTED CLIP</span><strong id="selectedName">Idle</strong><small id="selectedFile">anim/idle.fbx</small></div>
+        </div>
+        <div class="inspector-section">
+          <div class="section-title">ВОСПРОИЗВЕДЕНИЕ</div>
+          <label class="switch-row"><span>Зациклить анимацию</span><input id="loopToggle" type="checkbox" checked><i></i></label>
+          <label class="switch-row"><span>Остановить в конце</span><input id="clampToggle" type="checkbox"><i></i></label>
+          <label class="switch-row"><span>Автопереход на Idle</span><input id="autoIdleToggle" type="checkbox"><i></i></label>
+        </div>
+        <div class="inspector-section">
+          <div class="section-title">МАТЕРИАЛЫ ПЕРСОНАЖА</div>
+          <div class="material-row"><span class="material-swatch diffuse"></span><span>Diffuse / Base Color</span><b id="diffuseState">ожидание</b></div>
+          <div class="material-row"><span class="material-swatch normal"></span><span>Normal Map</span><b id="normalState">ожидание</b></div>
+          <div class="material-row"><span class="material-swatch ao"></span><span>Ambient Occlusion</span><b id="aoState">ожидание</b></div>
+          <div class="material-row"><span class="material-swatch rough"></span><span>Glossiness → Roughness</span><b id="roughState">ожидание</b></div>
+          <div class="material-row"><span class="material-swatch spec"></span><span>Specular Map</span><b id="specState">ожидание</b></div>
+        </div>
+        <div class="inspector-section">
+          <div class="section-title">ПОДСКАЗКИ</div>
+          <div class="shortcut"><kbd>1–9</kbd><span>Выбрать анимацию</span></div>
+          <div class="shortcut"><kbd>Space</kbd><span>Пауза / продолжить</span></div>
+          <div class="shortcut"><kbd>R</kbd><span>Перезапустить клип</span></div>
+          <div class="shortcut"><kbd>Drag</kbd><span>Вращать камеру</span></div>
+          <div class="shortcut"><kbd>Wheel</kbd><span>Приблизить / отдалить</span></div>
+        </div>
+        <div class="inspector-note" id="diagnostics">Сначала загрузится модель, затем idle-анимация.</div>
+      </aside>
+    </section>
+    <footer class="footer"><span>THE LAST VESPERS <i> / </i> CHARACTER TOOLKIT</span><span>THREE.JS · FBX · PBR MATERIALS</span></footer>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
