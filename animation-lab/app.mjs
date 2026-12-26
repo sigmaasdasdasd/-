@@ -504,6 +504,38 @@ function playClip(asset, anim) {
     meshCount:asset.meshCount,
     materialCount:asset.materialCount
   };
+  const restBoneTransforms = new Map(
+    asset.restTransforms
+      .filter((rest) => rest.object.isBone)
+      .map((rest) => [rest.object, { position:rest.position.clone(), quaternion:rest.quaternion.clone() }])
+  );
+  lab.getCurrentPoseStats = () => {
+    character.updateMatrixWorld(true);
+    let movedBones = 0;
+    let maxRotationDelta = 0;
+    let maxPositionDelta = 0;
+    let averageRotationDelta = 0;
+    let count = 0;
+    for (const [bone, rest] of restBoneTransforms) {
+      const dot = Math.min(1, Math.abs(bone.quaternion.dot(rest.quaternion)));
+      const angle = 2 * Math.acos(dot);
+      const positionDelta = bone.position.distanceTo(rest.position);
+      if (angle > 0.01 || positionDelta > 0.005) movedBones++;
+      maxRotationDelta = Math.max(maxRotationDelta, angle);
+      maxPositionDelta = Math.max(maxPositionDelta, positionDelta);
+      averageRotationDelta += angle;
+      count++;
+    }
+    return {
+      animation:anim.id,
+      boneCount:count,
+      movedBones,
+      maxRotationDelta,
+      maxPositionDelta,
+      averageRotationDelta:count ? averageRotationDelta / count : 0,
+      mixerTime:mixer?.time || 0
+    };
+  };
   $('sceneLabel').textContent = 'ANIMATED FBX · ' + asset.meshCount + ' MESHES';
   $('diagnostics').textContent = 'Исходная модель и её родной скелет из ' + anim.file + ' · ' + asset.boneCount + ' костей · текстуры применены.';
   lab.loadedAnimations = Array.from(animationAssets.keys());
