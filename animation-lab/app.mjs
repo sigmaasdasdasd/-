@@ -447,7 +447,40 @@ function retargetClipToCharacter(sourceRoot, sourceClip, animationName) {
     tracks.push(track.clone());
   }
 
-  lab.lastRetargetStats = { animation:animationName, matchedTracks:matched, unmatchedTracks:unmatched, sourceNodes:sourceNodes.size, targetNodes:targetNodes.size, diagnosticBones };
+  sourceRoot.updateMatrixWorld(true);
+  character.updateMatrixWorld(true);
+  const worldInfo = (node) => {
+    if (!node) return null;
+    const position = node.getWorldPosition(new THREE.Vector3()).toArray();
+    const quaternion = node.getWorldQuaternion(new THREE.Quaternion()).toArray();
+    return {
+      parent:node.parent?.name || null,
+      localPosition:node.position.toArray(),
+      localQuaternion:node.quaternion.toArray(),
+      worldPosition:position,
+      worldQuaternion:quaternion
+    };
+  };
+  const criticalBones = ['Body_Low','Leg_High_R','Leg_Low_R','Foot_R','Leg_High_L','Leg_Low_L','Foot_L','Weapon','Shield','Hnad_R','Hand_L'];
+  const critical = {};
+  for (const name of criticalBones) {
+    critical[name] = {
+      source:worldInfo(sourceNodes.get(name)),
+      target:worldInfo(targetNodes.get(name)),
+      cachedTargetRest:targetRestByName.has(name) ? {
+        position:targetRestByName.get(name).position.toArray(),
+        quaternion:targetRestByName.get(name).quaternion.toArray()
+      } : null
+    };
+  }
+  const propTracks = sourceClip.tracks.filter((track) => /^(Weapon|Shield|Leg_High_R|Leg_Low_R|Foot_R|Leg_High_L|Leg_Low_L|Foot_L)\\./.test(track.name)).map((track) => ({
+    name:track.name,
+    valueSize:track.getValueSize(),
+    first:Array.from(track.values.slice(0, track.getValueSize())),
+    middle:Array.from(track.values.slice(Math.floor(track.values.length / track.getValueSize() / 2) * track.getValueSize(), Math.floor(track.values.length / track.getValueSize() / 2) * track.getValueSize() + track.getValueSize())),
+    last:Array.from(track.values.slice(-track.getValueSize()))
+  }));
+  lab.lastRetargetStats = { animation:animationName, matchedTracks:matched, unmatchedTracks:unmatched, sourceNodes:sourceNodes.size, targetNodes:targetNodes.size, diagnosticBones, critical, propTracks };
   const retargeted = new THREE.AnimationClip(
     animationName,
     sourceClip.duration,
