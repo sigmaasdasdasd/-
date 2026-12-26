@@ -80,9 +80,22 @@ try {
     await page.locator('[data-animation-id="idle"]').click();
     await page.waitForFunction(() => window.__ANIMATION_LAB?.activeAnimation === 'idle', { timeout:60000 });
     await page.waitForTimeout(1500);
+    const rigInfo = await page.evaluate(() => {
+      const current = window.__ANIMATION_LAB;
+      return {
+        boneNames: current.boneNames,
+        nodeNames: current.nodeNames,
+        idleTracks: current.lastAnimationTrackNames
+      };
+    });
+    await page.locator('#viewport canvas').screenshot({ path:'animation-lab-idle-pose.png' });
+    await page.evaluate(() => window.__ANIMATION_LAB.restoreBindPose());
+    await page.waitForTimeout(500);
+    await page.locator('#viewport canvas').screenshot({ path:'animation-lab-bind-pose.png' });
     if (pageErrors.length) throw new Error('Browser page errors: ' + pageErrors.join(' | '));
 
     await page.screenshot({ path:'animation-lab-smoke.png', fullPage:true });
+    console.log('RIG_DIAGNOSTICS ' + JSON.stringify(rigInfo));
     console.log('PASS: Python server served app.mjs as ' + moduleMime +
       '; Knight meshes=' + state.meshCount + '; all 14 FBX clips loaded in Chromium.');
   } finally {
