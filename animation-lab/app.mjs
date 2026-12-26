@@ -63,7 +63,7 @@ function initScene() {
   scene.background = new THREE.Color(0x171719);
   scene.fog = new THREE.Fog(0x171719, 7, 18);
   camera = new THREE.PerspectiveCamera(36, 1, 0.1, 100);
-  camera.position.set(0, 1.85, 5.5);
+  camera.position.set(0, 1.85, -5.5);
   renderer = new THREE.WebGLRenderer({ antialias:true, alpha:false });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -81,17 +81,17 @@ function initScene() {
   controls.maxPolarAngle = Math.PI * 0.49;
   scene.add(new THREE.HemisphereLight(0xb8c1d0, 0x29211b, 1.65));
   const key = new THREE.DirectionalLight(0xffdfb2, 3.2);
-  key.position.set(-3, 5, 4);
+  key.position.set(-3, 5, -4);
   key.castShadow = true;
   key.shadow.mapSize.set(2048, 2048);
   key.shadow.camera.left = -4; key.shadow.camera.right = 4;
   key.shadow.camera.top = 5; key.shadow.camera.bottom = -2;
   scene.add(key);
   const rim = new THREE.DirectionalLight(0x7589a9, 2);
-  rim.position.set(3, 3, -4);
+  rim.position.set(3, 3, 4);
   scene.add(rim);
   const fill = new THREE.PointLight(0xa98250, 20, 8);
-  fill.position.set(0, 1.3, 2.4);
+  fill.position.set(0, 1.3, -2.4);
   scene.add(fill);
   const floor = new THREE.Mesh(
     new THREE.CircleGeometry(5, 80),
