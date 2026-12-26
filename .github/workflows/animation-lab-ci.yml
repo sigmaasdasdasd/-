@@ -72,5 +72,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: animation-lab-smoke-test
-          path: animation-lab-smoke.png
+          path: |
+            animation-lab-smoke.png
+            animation-lab-idle-pose.png
+            animation-lab-bind-pose.png
           if-no-files-found: ignore
